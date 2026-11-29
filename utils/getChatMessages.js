@@ -1,3 +1,4 @@
+import { voiceFields } from "./voiceMetadata.js";
 import resolveOriginalRedirect from "./resolveRedirect.js";
 
 /**
@@ -37,7 +38,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
       .from("messages")
       .select(`
         id, sender_id, content, created_at, read_by, reactions,
-        message_files (file_url, file_name, file_type),
+        message_files (file_url, file_name, file_type, kind, duration_ms, waveform),
         answer_id, edited, redirected_id, show_names, is_system, is_pinned, target_id, habit_invite_habit_id, habit_invite_recipient_id, plan_invite_plan_id, plan_invite_recipient_id, entity_type, entity_id
       `)
       .eq("chat_id", chatId)
@@ -51,7 +52,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
       .from("messages")
       .select(`
         id, sender_id, content, created_at, read_by, reactions,
-        message_files (file_url, file_name, file_type),
+        message_files (file_url, file_name, file_type, kind, duration_ms, waveform),
         answer_id, edited, redirected_id, show_names, is_system, is_pinned, target_id, habit_invite_habit_id, habit_invite_recipient_id, plan_invite_plan_id, plan_invite_recipient_id, entity_type, entity_id
       `)
       .eq("chat_id", chatId)
@@ -80,7 +81,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
       .from("messages")
       .select(`
         id, sender_id, content, created_at, read_by, reactions,
-        message_files (file_url, file_name, file_type),
+        message_files (file_url, file_name, file_type, kind, duration_ms, waveform),
         answer_id, edited, redirected_id, show_names, is_system, is_pinned, target_id, habit_invite_habit_id, habit_invite_recipient_id, plan_invite_plan_id, plan_invite_recipient_id, entity_type, entity_id
       `)
       .eq("chat_id", chatId)
@@ -98,7 +99,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
       .from("messages")
       .select(`
         id, sender_id, content, created_at, read_by, reactions,
-        message_files (file_url, file_name, file_type),
+        message_files (file_url, file_name, file_type, kind, duration_ms, waveform),
         answer_id, edited, redirected_id, show_names, is_system, is_pinned, target_id, habit_invite_habit_id, habit_invite_recipient_id, plan_invite_plan_id, plan_invite_recipient_id, entity_type, entity_id
       `)
       .eq("chat_id", chatId)
@@ -127,7 +128,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
       .from("messages")
       .select(`
         id, sender_id, content, created_at,
-        message_files (file_url, file_name, file_type),
+        message_files (file_url, file_name, file_type, kind, duration_ms, waveform),
         answer_id, edited, is_system, is_pinned, redirected_id
       `)
       .in("id", uniqueRedirectedIds);
@@ -138,7 +139,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
           const originalId = await resolveOriginalRedirect(supabase, m.redirected_id);
           const { data: original } = await supabase
             .from("messages")
-            .select("content, answer_id, message_files (file_url, file_name, file_type), is_system")
+            .select("content, answer_id, message_files (file_url, file_name, file_type, kind, duration_ms, waveform), is_system")
             .eq("id", originalId)
             .single();
 
@@ -173,6 +174,11 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
     nickMap[u.id] = u.nick;
   });
 
+  const voiceIds = msgs.filter(msg => (msg.message_files || []).some(f => f.kind === "voice") || (redirectedMap.get(msg.redirected_id)?.message_files || []).some(f => f.kind === "voice")).map(msg => msg.id);
+  const listened = voiceIds.length ? await supabase.from("voice_listened").select("message_id").eq("user_id", userId).in("message_id", voiceIds) : {data: []};
+  if (listened.error) throw listened.error;
+  const listenedIds = new Set((listened.data || []).map(row => String(row.message_id)));
+
   // ========== Финальная сборка ==========
   const messages = msgs.map((msg) => {
     const redirected = msg.redirected_id ? redirectedMap.get(msg.redirected_id) : null;
@@ -182,11 +188,13 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
       sender_name: userMap[msg.sender_id] || null,
       sender_nick: nickMap[msg.sender_id] || null,
       read_by: msg.read_by || [],
+      voice_listened: listenedIds.has(String(msg.id)),
       files: msg.message_files
         ? msg.message_files.map((f) => ({
             url: f.file_url,
             name: f.file_name,
             type: f.file_type,
+                ...voiceFields(f),
           }))
         : [],
       redirected_name: redirected && msg.show_names ? userMap[redirected.sender_id] : null,
@@ -197,6 +205,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
             url: f.file_url,
             name: f.file_name,
             type: f.file_type,
+                ...voiceFields(f),
           }))
         : null,
       redirected_answer: redirected ? redirected.answer_id : null,

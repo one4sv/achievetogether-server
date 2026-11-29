@@ -12,6 +12,7 @@ import { hasServerPermission } from "../../utils/hasPermission.js";
 import { PERMS } from "../../config/permissions.js";
 import { sharedEntityPreview } from "../../utils/sharedEntity.js";
 import { CHAT_MEDIA_LIMIT, chatAttachmentStorage } from "../../utils/chatMediaLimit.js";
+import { voiceMetadata, voiceFields } from "../../utils/voiceMetadata.js";
 
 export default function (app, supabase) {
   const upload = multer({ storage: chatAttachmentStorage, limits: { files: 20, fileSize: CHAT_MEDIA_LIMIT, fieldSize: 2 * 1024 * 1024 } });
@@ -388,6 +389,9 @@ export default function (app, supabase) {
     }
 
     const files = req.files || [];
+    let voice;
+    try { voice = voiceMetadata(req.body.voice_metadata, files); }
+    catch { return res.status(400).json({success: false, error: "Invalid voice metadata"}); }
 
     if ((!text || !text.trim()) && files.length === 0 && redirect.length === 0 && !req.body.entity_type) {
       return res.status(400).json({ success: false, error: "Сообщение пустое" });
@@ -620,7 +624,7 @@ export default function (app, supabase) {
       // Загрузка файлов
       let filesData = [];
       if (files.length > 0) {
-        for (const file of files) {
+        for (const [index, file] of files.entries()) {
           const ext = path.extname(file.originalname);
           const uniqueName = crypto.randomUUID() + ext;
           const filePath = `${senderId}/${uniqueName}`;
@@ -641,6 +645,7 @@ export default function (app, supabase) {
             file_name: file.originalname,
             file_type: file.mimetype.substring(0, 50),
             file_size: file.size,
+            ...voice.get(index),
           });
         }
 
@@ -665,6 +670,7 @@ export default function (app, supabase) {
                 url: f.file_url,
                 name: f.file_name,
                 type: f.file_type,
+                ...voiceFields(f),
               }))
             : [];
 
@@ -674,7 +680,7 @@ export default function (app, supabase) {
           const { data: originalMsg } = await supabase
             .from("messages")
             .select(
-              "content, sender_id, answer_id, message_files (file_url, file_name, file_type)"
+              "content, sender_id, answer_id, message_files (file_url, file_name, file_type, kind, duration_ms, waveform)"
             )
             .eq("id", msg.redirected_id)
             .single();
@@ -704,6 +710,7 @@ export default function (app, supabase) {
                   url: f.file_url,
                   name: f.file_name,
                   type: f.file_type,
+                ...voiceFields(f),
                 })) || [],
             };
           }
@@ -777,6 +784,10 @@ export default function (app, supabase) {
         return res.status(403).json({ success: false, error: "Вы не автор сообщения" });
       }
 
+      const { data: voiceFile, error: voiceError } = await supabase.from("message_files")
+        .select("id").eq("message_id", messageId).eq("kind", "voice").limit(1);
+      if (voiceError) throw voiceError;
+      if (voiceFile?.length) return res.status(400).json({success: false, error: "Voice recordings cannot be edited"});
       const updates = { edited: true };
       if (text !== undefined) updates.content = text;
       if (answer_id !== undefined && answer_id !== "") {
@@ -799,7 +810,7 @@ export default function (app, supabase) {
 
       // Delete attachments by database IDs, never by an untrusted PostgREST filter.
       const { data: existingFiles, error: existingError } = await supabase
-        .from("message_files").select("id, file_url").eq("message_id", messageId);
+        .from("message_files").select("id, file_url, kind").eq("message_id", messageId);
       if (existingError) throw existingError;
       const kept = new Set(keptUrls.map(url => originalAssetUrl(url, supabase)));
       const deleteIds = (existingFiles || []).filter(file => !kept.has(file.file_url))
@@ -842,7 +853,7 @@ export default function (app, supabase) {
 
       const { data: updatedFiles } = await supabase
         .from("message_files")
-        .select("file_url, file_name, file_type")
+        .select("file_url, file_name, file_type, kind, duration_ms, waveform")
         .eq("message_id", messageId);
 
       const messageWithFiles = {
@@ -852,6 +863,7 @@ export default function (app, supabase) {
           url: f.file_url,
           name: f.file_name,
           type: f.file_type,
+                ...voiceFields(f),
         })),
         edited: true,
       };
@@ -863,6 +875,26 @@ export default function (app, supabase) {
       console.error("Ошибка при редактировании сообщения:", err);
       res.status(500).json({ success: false, error: "Ошибка сервера" });
     }
+  });
+
+  app.post("/chat/voice-listened", authenticateUser(supabase), async (req, res) => {
+    const actor = req.user?.id;
+    const messageId = Number(req.body.messageId);
+    if (!actor) return res.sendStatus(401);
+    if (!Number.isSafeInteger(messageId) || messageId <= 0) return res.sendStatus(400);
+    try {
+      const {data: message, error} = await supabase.from("messages").select("id,chat_id,hidden,redirected_id,sender_id").eq("id", messageId).maybeSingle();
+      if (error) throw error;
+      if (!message || !(await canAccessMessage(supabase, message, actor))) return res.sendStatus(403);
+      const ids = [message.id];
+      if (message.redirected_id) ids.push(await resolveOriginalRedirect(supabase, message.redirected_id));
+      const {data: files, error: fileError} = await supabase.from("message_files").select("id").in("message_id", ids).eq("kind", "voice").limit(1);
+      if (fileError) throw fileError;
+      if (!files?.length) return res.sendStatus(400);
+      const {error: saveError} = await supabase.from("voice_listened").upsert({message_id: messageId,user_id: actor}, {onConflict:"message_id,user_id",ignoreDuplicates:true});
+      if (saveError) throw saveError;
+      return res.json({success:true});
+    } catch (error) { console.error("Voice listened", error); return res.sendStatus(500); }
   });
 
   // ====================== POST /chat/read ======================

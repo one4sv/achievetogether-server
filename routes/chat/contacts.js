@@ -1,3 +1,4 @@
+import { voiceFields } from "../../utils/voiceMetadata.js";
 import { authenticateUser } from "../../middleware/token.js";
 import resolveOriginalRedirect from "../../utils/resolveRedirect.js";
 
@@ -183,7 +184,7 @@ export default function (app, supabase) {
       const messageIds = safeMessages.map((m) => m.id);
       const { data: files } = await supabase
         .from("message_files")
-        .select("message_id, file_url, file_name, file_type")
+        .select("message_id, file_url, file_name, file_type, kind, duration_ms, waveform")
         .in("message_id", messageIds);
 
       const safeFiles = Array.isArray(files) ? files : [];
@@ -196,6 +197,7 @@ export default function (app, supabase) {
             url: f.file_url,
             name: f.file_name,
             type: f.file_type,
+                ...voiceFields(f),
           })),
       }));
 
@@ -223,7 +225,7 @@ export default function (app, supabase) {
             sender_id,
             content,
             answer_id,
-            message_files (file_url, file_name, file_type),
+            message_files (file_url, file_name, file_type, kind, duration_ms, waveform),
             is_system
           `)
           .in("id", uniqueRedirectedIds);
@@ -234,7 +236,7 @@ export default function (app, supabase) {
               const originalId = await resolveOriginalRedirect(supabase, m.redirected_id);
               const { data: original } = await supabase
                 .from("messages")
-                .select("content, answer_id, message_files (file_url, file_name, file_type), is_system")
+                .select("content, answer_id, message_files (file_url, file_name, file_type, kind, duration_ms, waveform), is_system")
                 .eq("id", originalId)
                 .single();
 
@@ -287,6 +289,7 @@ export default function (app, supabase) {
                 url: f.file_url,
                 name: f.file_name,
                 type: f.file_type,
+                ...voiceFields(f),
               }))
             : null,
           redirected_answer: redirected ? redirected.answer_id : null,
