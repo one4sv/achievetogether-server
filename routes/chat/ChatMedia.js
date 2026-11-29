@@ -1,3 +1,4 @@
+import { voiceFields } from "../../utils/voiceMetadata.js";
 import { authenticateUser } from "../../middleware/token.js";
 import { getHabitAccess } from "../../utils/habitAccess.js";
 
@@ -146,15 +147,15 @@ export default function (app, supabase) {
         return data || [];
     };
     const visible = (chatId, userId) => supabase.from("messages")
-        .select("id,content,created_at,sender_id,redirected_id,entity_type,entity_id,message_files(id,file_url,file_name,file_type,file_size)")
+        .select("id,content,created_at,sender_id,redirected_id,entity_type,entity_id,message_files(id,file_url,file_name,file_type,file_size,kind,duration_ms,waveform)")
         .eq("chat_id", chatId).not("hidden", "cs", '{"' + userId + '"}').eq("is_system", false);
-    const categoryOf = file => getCategory(file.file_type) === "file" ? "file" : "media";
+    const categoryOf = file => file.kind === "voice" ? "voice" : getCategory(file.file_type) === "file" ? "file" : "media";
     async function expandRows(rows) {
         const originals = new Map();
         const ids = [...new Set(rows.map(row => row.redirected_id).filter(Boolean))];
         if (ids.length) {
             for (const original of await read(supabase.from("messages")
-                .select("id,content,entity_type,entity_id,message_files(id,file_url,file_name,file_type,file_size)").in("id", ids))) originals.set(String(original.id), original);
+                .select("id,content,entity_type,entity_id,message_files(id,file_url,file_name,file_type,file_size,kind,duration_ms,waveform)").in("id", ids))) originals.set(String(original.id), original);
         }
         return rows.map(row => ({ row, sources: [row, originals.get(String(row.redirected_id))].filter(Boolean) }));
     }
@@ -168,7 +169,7 @@ export default function (app, supabase) {
                 seen.add(key);
                 items.push({ id: row.id + ":" + key, message_id: row.id, url: file.file_url, name: file.file_name || "",
                     type: file.file_type || "", size: file.file_size || 0, created_at: row.created_at,
-                    sender_id: row.sender_id, category: getCategory(file.file_type) });
+                    sender_id: row.sender_id, category: file.kind === "voice" ? "voice" : getCategory(file.file_type), ...voiceFields(file) });
             }
             for (const url of extractLinks(source.content)) {
                 if (seen.has(url)) continue;
@@ -230,7 +231,7 @@ export default function (app, supabase) {
             // Exact totals use the same visibility, forwarding and deduplication rules
             // as the library pages. Only request them when opening the saved library.
             if (req.query.summary === "1") {
-                const counts = { media: 0, link: 0, file: 0 };
+                const counts = { media: 0, link: 0, file: 0, voice: 0 };
                 let before = null;
                 for (;;) {
                     let query = visible(chatId, userId).order("id", { ascending: false }).limit(100);
@@ -242,6 +243,7 @@ export default function (app, supabase) {
                             if (item.category === "photo" || item.category === "video") counts.media++;
                             else if (item.category === "link") counts.link++;
                             else if (item.category === "file") counts.file++;
+                            else if (item.category === "voice") counts.voice++;
                         }
                     }
                     if (rows.length < 100) break;
@@ -251,7 +253,7 @@ export default function (app, supabase) {
             }
             const category = req.query.category;
             if (category) {
-                if (!["media","link","file"].includes(category)) return res.sendStatus(400);
+                if (!["media","link","file","voice"].includes(category)) return res.sendStatus(400);
                 const cursor = req.query.beforeId ? /^(\d+):(\d+)$/.exec(String(req.query.beforeId)) : null;
                 if (req.query.beforeId && (!cursor || !Number.isSafeInteger(Number(cursor[1])) || !Number.isSafeInteger(Number(cursor[2])))) return res.sendStatus(400);
                 let before = cursor ? Number(cursor[1]) : null;
@@ -279,16 +281,17 @@ export default function (app, supabase) {
             }
             const files = () => supabase.from("message_files").select("id,messages!inner(chat_id,hidden,is_system)")
                 .eq("messages.chat_id", chatId).eq("messages.is_system", false).not("messages.hidden", "cs", '{"' + userId + '"}').limit(1);
-            const [media, file, link, activity] = await Promise.all([
+            const [media, file, voice, link, activity] = await Promise.all([
                 read(files().or("file_type.ilike.image/%,file_type.ilike.video/%")),
-                read(files().not("file_type","ilike","image/%").not("file_type","ilike","video/%")),
+                read(files().not("file_type","ilike","image/%").not("file_type","ilike","video/%").neq("kind","voice")),
+                read(files().eq("kind","voice")),
                 read(visible(chatId,userId).or("content.ilike.%http://%,content.ilike.%https://%,entity_type.not.is.null").limit(1)),
                 linkedActivity(chatId,userId)
             ]);
-            const tabs = { media: media.length > 0, file: file.length > 0, link: link.length > 0, activity: activity.length > 0 };
+            const tabs = { media: media.length > 0, file: file.length > 0, voice: voice.length > 0, link: link.length > 0, activity: activity.length > 0 };
             // Direct existence probes above avoid walking history; inspect forwarded messages only for missing categories.
             let before = null;
-            while (!tabs.media || !tabs.file || !tabs.link) {
+            while (!tabs.media || !tabs.file || !tabs.link || !tabs.voice) {
                 let query = visible(chatId,userId).not("redirected_id","is",null).order("id",{ascending:false}).limit(100);
                 if (before !== null) query = query.lt("id",before);
                 const rows = await read(query);
@@ -311,7 +314,7 @@ export default function (app, supabase) {
                 for (const {row,sources} of await expandRows(rows)) {
                     const source = sources[1] || row;
                     pins.push({...row, content: row.content || source.content || "", is_pinned:true,
-                        files:(source.message_files || []).map(f => ({url:f.file_url,name:f.file_name,type:f.file_type})),
+                        files:(source.message_files || []).map(f => ({url:f.file_url,name:f.file_name,type:f.file_type,...voiceFields(f)})),
                         read_by:[], reactions:[]});
                 }
                 if (rows.length < 100) break;

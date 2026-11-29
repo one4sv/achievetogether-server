@@ -1,6 +1,6 @@
 import { authenticateUser } from "../../middleware/token.js";
 import multer from "multer";
-import { broadcastNewMessage, broadcastMessageRead, broadcastMessageEdited } from "../../realtime/ws.js";
+import { broadcastNewMessage, broadcastMessageRead, broadcastMessageEdited, broadcastVoiceListened } from "../../realtime/ws.js";
 import crypto from "crypto";
 import path from "path";
 import { BotInit } from "../../services/bot.js";
@@ -893,6 +893,7 @@ export default function (app, supabase) {
       if (!files?.length) return res.sendStatus(400);
       const {error: saveError} = await supabase.from("voice_listened").upsert({message_id: messageId,user_id: actor}, {onConflict:"message_id,user_id",ignoreDuplicates:true});
       if (saveError) throw saveError;
+      await broadcastVoiceListened(message.chat_id, messageId, actor, message.sender_id);
       return res.json({success:true});
     } catch (error) { console.error("Voice listened", error); return res.sendStatus(500); }
   });

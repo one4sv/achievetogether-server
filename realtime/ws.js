@@ -205,6 +205,11 @@ async function broadcastChatEvent(chatId, payload, onlyUserId = null) {
   }
 }
 
+export async function broadcastVoiceListened(chatId, messageId, actor, sender) {
+  await broadcastChatEvent(chatId, {type:"VOICE_LISTENED", messageId, own:true}, actor);
+  if (sender !== actor) await broadcastChatEvent(chatId, {type:"VOICE_LISTENED", messageId, recipient:true}, sender);
+}
+
 export function broadcastReaction(chatId, payload) {
   const { messageId, user_id, reaction, removed } = payload;
   return broadcastChatEvent(chatId, { type: "MESSAGE_REACTION", messageId, user_id, reaction, removed });

@@ -178,6 +178,10 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
   const listened = voiceIds.length ? await supabase.from("voice_listened").select("message_id").eq("user_id", userId).in("message_id", voiceIds) : {data: []};
   if (listened.error) throw listened.error;
   const listenedIds = new Set((listened.data || []).map(row => String(row.message_id)));
+  const ownVoiceIds = msgs.filter(msg => msg.sender_id === userId && voiceIds.includes(msg.id)).map(msg => msg.id);
+  const recipients = ownVoiceIds.length ? await supabase.from("voice_listened").select("message_id").neq("user_id",userId).in("message_id",ownVoiceIds) : {data: []};
+  if (recipients.error) throw recipients.error;
+  const recipientIds = new Set((recipients.data || []).map(row => String(row.message_id)));
 
   // ========== Финальная сборка ==========
   const messages = msgs.map((msg) => {
@@ -189,6 +193,7 @@ export async function getChatMessages(supabase, chatId, userId, options = {}) {
       sender_nick: nickMap[msg.sender_id] || null,
       read_by: msg.read_by || [],
       voice_listened: listenedIds.has(String(msg.id)),
+      voice_listened_by_recipient: recipientIds.has(String(msg.id)),
       files: msg.message_files
         ? msg.message_files.map((f) => ({
             url: f.file_url,
