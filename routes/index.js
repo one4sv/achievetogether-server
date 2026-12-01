@@ -3,6 +3,7 @@ import authRoutes from "./auth/auth.js";
 import accountSecurityRoutes from "./auth/account-security.js";
 import migrationExportRoutes from "./auth/migration-export.js";
 import oneAccLinkRoutes from "./auth/oneacc-link.js";
+import oneAccConnectRoutes from "./auth/oneacc-connect.js";
 import passwordRoutes from "./auth/password.js";
 import sessionRoutes from "./auth/sessions.js";
 import wsTicketRoutes from "./auth/ws-ticket.js";
@@ -81,6 +82,7 @@ export default function registerAllRoutes(app, supabase) {
     accountSecurityRoutes(app, supabase);
     migrationExportRoutes(app, supabase);
     oneAccLinkRoutes(app, supabase);
+    oneAccConnectRoutes(app, supabase);
     passwordRoutes(app, supabase);
     sessionRoutes(app, supabase);
     wsTicketRoutes(app, supabase);
