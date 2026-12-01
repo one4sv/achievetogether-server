@@ -32,6 +32,11 @@ export default function(app, supabase, { send: sendRegistrationMail = sendMail }
 
         return null;
     };
+    // Once SSO is enabled, no new local credentials may be issued.
+    app.use("/register", (req, res, next) => {
+        if (process.env.ONEACC_ENABLE_AT_SSO === "true" && req.method === "POST") return res.status(409).json({ success: false, error: "Регистрация через oneAcc" });
+        next();
+    });
     app.get('/register', (req, res) => {
         res.send("Принимаем...");
     });

@@ -30,7 +30,7 @@ export function createAtSsoHandlers(supabase,{isEnabled=enabled,random=()=>rando
             if(!guard(req,res))return;
             if(req.user?.id)return fail(res,409,"ALREADY_SIGNED_IN");
             const state=random(),verifier=random();
-            res.cookie(cookieName,state+"."+verifier,{...flowCookie,maxAge:15*60000});
+            res.cookie(cookieName,state+"."+verifier,{...flowCookie,maxAge:30*60000});
             return res.json({success:true,state,challenge:hash(verifier)});
         },
         async redeem(req,res){

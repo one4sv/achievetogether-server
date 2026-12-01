@@ -43,6 +43,7 @@ export default function (app, supabase) {
         .maybeSingle();
 
       if (pendingUser && !pendingError) {
+        if (process.env.ONEACC_ENABLE_AT_SSO === "true") return res.status(409).json({ success: false, error: "Регистрация через oneAcc" });
         // Проверка срока действия
         if (new Date(pendingUser.expires_at).getTime() < Date.now()) {
           await supabase.from("pending_users").delete().eq("id", pendingUser.id);
