@@ -48,9 +48,15 @@ export function createOneAccConnectHandler(supabase, {
 
 export default function oneAccConnectRoutes(app, supabase) {
     const auth = authenticateUser(supabase);
-    app.get("/auth/oneacc/connect", auth, (req, res) => {
+    app.get("/auth/oneacc/connect", auth, async (req, res) => {
         res.set("Cache-Control", "no-store");
-        res.json({ enabled: enabled() && Boolean(req.user?.id && req.sessionId) });
+        if (!enabled() || !uuid(req.user?.id) || !uuid(req.sessionId)) return res.json({ enabled: false });
+        try {
+            const result = await supabase.from("oneacc_accounts").select("id")
+                .eq("at_user_id", req.user.id).eq("account_kind", "standard").maybeSingle();
+            if (result.error) throw new Error("status");
+            return res.json({ enabled: true, linked: Boolean(result.data) });
+        } catch { return res.status(503).json({ enabled: false }); }
     });
     app.post("/auth/oneacc/connect", auth, createOneAccConnectHandler(supabase));
 }
