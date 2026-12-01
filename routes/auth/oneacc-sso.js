@@ -28,12 +28,14 @@ export function createAtSsoHandlers(supabase,{isEnabled=enabled,random=()=>rando
     return {
         start(req,res){
             if(!guard(req,res))return;
+            if(req.user?.id)return fail(res,409,"ALREADY_SIGNED_IN");
             const state=random(),verifier=random();
             res.cookie(cookieName,state+"."+verifier,{...flowCookie,maxAge:15*60000});
             return res.json({success:true,state,challenge:hash(verifier)});
         },
         async redeem(req,res){
             if(!guard(req,res))return;
+            if(req.user?.id)return fail(res,409,"ALREADY_SIGNED_IN");
             const {state,code}=req.body||{};
             const raw=req.cookies?.[cookieName],parts=typeof raw==="string"?raw.split("."):[];
             if(parts.length!==2||!equal(state,parts[0])||!tokenPattern.test(parts[1])||typeof code!=="string"||!tokenPattern.test(code))return fail(res,400,"SSO_FLOW_EXPIRED");
@@ -62,7 +64,7 @@ export function createAtSsoHandlers(supabase,{isEnabled=enabled,random=()=>rando
 export default function oneAccSsoRoutes(app,supabase){
     const handlers=createAtSsoHandlers(supabase);
     app.get("/auth/oneacc/sso",(req,res)=>{res.set("Cache-Control","no-store");res.json({enabled:enabled()})});
-    app.post("/auth/oneacc/start",handlers.start);
-    app.post("/auth/oneacc/redeem",handlers.redeem);
+    app.post("/auth/oneacc/start",authenticateUser(supabase),handlers.start);
+    app.post("/auth/oneacc/redeem",authenticateUser(supabase),handlers.redeem);
     app.post("/auth/oneacc/renew",authenticateUser(supabase),handlers.renew);
 }
