@@ -8,8 +8,9 @@ export const authCookie = {
 };
 
 export async function issueSession(supabase, req, res, userId, remember = true) {
-    const { data: user, error: userError } = await supabase.from("users").select("auth_version").eq("id", userId).single();
+    const { data: user, error: userError } = await supabase.from("users").select("auth_version,oneacc_managed").eq("id", userId).single();
     if (userError || !user) throw userError || new Error("User not found");
+    if (user.oneacc_managed) throw new Error("Use oneAcc to sign in");
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
     const { data: session, error } = await supabase.from("at_user_sessions").insert({
         user_id: userId,

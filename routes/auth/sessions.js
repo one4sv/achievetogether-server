@@ -81,6 +81,7 @@ export default function sessionRoutes(app, supabase) {
     });
 
     app.post("/auth/sessions/logout-others", validOrigin, auth, async (req, res) => {
+        if (req.user?.oneaccManaged) return res.status(409).json({ success: false, error: "Управляйте сессиями в oneAcc" });
         if (!req.user?.id) return res.status(401).json({ success: false, error: "Не авторизован" });
         try {
             const { data: user, error: userError } = await supabase.from("users")

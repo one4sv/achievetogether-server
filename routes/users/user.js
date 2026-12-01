@@ -29,6 +29,7 @@ export default function(app, supabase) {
                 success: true,
                 nick: data.nick,
                 mail: data.mail,
+                oneacc_managed: data.oneacc_managed === true,
                 username: data.username,
                 bio: data.bio,
                 avatar_url: data.avatar_url,

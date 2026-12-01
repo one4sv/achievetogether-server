@@ -2,6 +2,7 @@ import { authenticateUser } from "../../middleware/token.js";
 
 export default function(app, supabase) {
   app.post("/updateuser", authenticateUser(supabase), async (req, res) => {
+    if (!req.user?.id) return res.status(401).json({ success: false, error: "Не авторизован" });
     const { id } = req.user;
     const payload = req.body; // expecting [{row: string, value: string}, ...]
 
@@ -16,7 +17,7 @@ export default function(app, supabase) {
     for (const item of payload) {
       if (!item || typeof item.row !== "string") continue;
       const key = item.row;
-      if (!allowed.has(key)) continue;
+      if (!allowed.has(key) || (req.user.oneaccManaged && key === "mail")) continue;
       updateObj[key] = item.value ?? null;
     }
 
@@ -29,7 +30,7 @@ export default function(app, supabase) {
         .from("users")
         .update(updateObj)
         .eq("id", id)
-        .select()
+        .select("id,nick,username,bio,mail,date_of_birth,avatar_url,last_online,registration_date,sex,oneacc_managed")
         .single();
 
       if (error) {
