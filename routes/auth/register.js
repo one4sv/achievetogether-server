@@ -32,16 +32,12 @@ export default function(app, supabase, { send: sendRegistrationMail = sendMail }
 
         return null;
     };
-    // Once SSO is enabled, no new local credentials may be issued.
-    app.use("/register", (req, res, next) => {
-        if (process.env.ONEACC_ENABLE_AT_SSO === "true" && req.method === "POST") return res.status(409).json({ success: false, error: "Регистрация через oneAcc" });
-        next();
-    });
     app.get('/register', (req, res) => {
         res.send("Принимаем...");
     });
 
     app.post("/register", async (req, res) => {
+        if (process.env.ONEACC_ENABLE_AT_SSO === "true") return res.status(409).json({ success: false, error: "Регистрация через oneAcc" });
         const { nick, mail, pass } = req.body || {};
 
 
@@ -109,6 +105,7 @@ export default function(app, supabase, { send: sendRegistrationMail = sendMail }
     });
 
     app.post("/register/resend", async (req, res) => {
+        if (process.env.ONEACC_ENABLE_AT_SSO === "true") return res.status(409).json({ success: false, error: "Регистрация через oneAcc" });
         const mail = typeof req.body?.mail === "string" ? req.body.mail.trim().toLowerCase() : "";
         if (mail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
             return res.status(400).json({ success: false, error: "Некорректный email" });
@@ -182,6 +179,7 @@ export default function(app, supabase, { send: sendRegistrationMail = sendMail }
     });
 
     app.post("/register/check", async (req, res) => {
+        if (process.env.ONEACC_ENABLE_AT_SSO === "true") return res.status(409).json({ success: false, error: "Регистрация через oneAcc" });
         const { nick, mail } = req.body;
 
         try {
