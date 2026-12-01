@@ -14,3 +14,12 @@ test("SSO start and redeem bind code to browser cookie, state and verifier",asyn
  const ok=response();await h.redeem(request({state,code},start.flow.v),ok);assert.equal(ok.body.success,true);assert.equal(issued,1);assert.equal(ok.cleared,true);
  const replay=response();await h.redeem(request({state,code},start.flow.v),replay);assert.equal(replay.code,409);assert.equal(issued,1);
 });
+
+test("AT login alert uses only a one-use receipt at a fixed server endpoint",async()=>{
+ const {notifyAtLogin}=await import("../routes/auth/oneacc-sso.js");
+ let calls=0;
+ const request=async(url,options)=>{calls++;assert.equal(url,"https://oneacc-api.vercel.app/api/at-login-notify");assert.deepEqual(JSON.parse(options.body),{receipt:"a".repeat(64)});assert.equal(options.redirect,"error");return {ok:true}};
+ assert.equal(await notifyAtLogin("bad",request),false);
+ assert.equal(await notifyAtLogin("a".repeat(64),request),true);
+ assert.equal(calls,1);
+});

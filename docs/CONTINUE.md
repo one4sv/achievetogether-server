@@ -103,3 +103,5 @@ GET /auth/account/migration-export — скачивание подготовле
 ## oneAcc SSO (staged, migration required)
 
 `/auth/oneacc/start` sets a host-only HttpOnly SameSite=Lax browser proof, returns random state and SHA-256 challenge; `/auth/oneacc/redeem` consumes a 90-second code with the matching browser proof in atomic RPC, then sets native AT JWT with independent AT expiry. No client credentials/oneAcc cookie forwarded. `/auth/oneacc/renew` extends only an authenticated managed AT session under service preference. Legacy issuance cannot issue a JWT to oneacc_managed profiles; local email updates cannot change their identity. Production flag stays false; old profiles remain accessible. Apply oneacc-server migration before deploying this branch; full auth/WS and PWA acceptance required.
+
+SSO redemption may return a one-use login notification receipt when the user has enabled AT Telegram alerts. AT server passes it only to the fixed oneAcc API server endpoint after native session issuance, never to the client. Notification failure does not invalidate login. Per-service repeat 2FA is enforced by oneAcc's atomic grant and redemption RPCs.

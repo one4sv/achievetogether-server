@@ -17,7 +17,14 @@ export function issueManagedCookie(res, data, now=Date.now()){
     const token=jwt.sign({id:data.userId,sid:data.sessionId,v:data.version},process.env.JWT_SECRET,{expiresIn:age});
     res.cookie("token",token,{...authCookie,...(data.temporary===true?{}:{maxAge:age*1000})});
 }
-export function createAtSsoHandlers(supabase,{isEnabled=enabled,random=()=>randomBytes(32).toString("base64url"),issue=issueManagedCookie}={}){
+export async function notifyAtLogin(receipt,request=fetch){
+    if(typeof receipt!=="string"||!/^[a-f0-9]{64}$/.test(receipt))return false;
+    try{
+        const r=await request("https://oneacc-api.vercel.app/api/at-login-notify",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{"Content-Type":"application/json"},body:JSON.stringify({receipt})});
+        return r.ok;
+    }catch{return false;}
+}
+export function createAtSsoHandlers(supabase,{isEnabled=enabled,random=()=>randomBytes(32).toString("base64url"),issue=issueManagedCookie,notify=notifyAtLogin}={}){
     const fail=(res,status,error)=>res.status(status).json({success:false,error});
     const guard=(req,res)=>{
         res.set("Cache-Control","no-store");res.set("Referrer-Policy","no-referrer");
@@ -46,6 +53,10 @@ export function createAtSsoHandlers(supabase,{isEnabled=enabled,random=()=>rando
                 if(!result.data)return fail(res,409,"SSO_CODE_REJECTED");
                 issue(res,result.data);
                 res.clearCookie(cookieName,flowCookie);
+                // The receipt is returned only to this server, never to the browser.
+                if(typeof result.data.notice==="string"){
+                    void Promise.resolve().then(()=>notify(result.data.notice)).catch(()=>{});
+                }
                 return res.json({success:true});
             }catch{return fail(res,503,"SSO_UNAVAILABLE")}
         },
